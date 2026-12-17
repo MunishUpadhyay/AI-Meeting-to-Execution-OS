@@ -21,7 +21,7 @@ An AI-powered full-stack platform that transforms unstructured meeting conversat
 2. **Local Speech Recognition:** On-device audio-to-text transcription powered by Useful Sensors' **Moonshine** engine.
 3. **AI Task & Decision Extraction:** Parses summaries, decisions, action items, owners, normalized ISO deadlines (`YYYY-MM-DD`), and task dependencies using local **Qwen 2.5** via **Ollama**.
 4. **Editable Transcript Workflow:** Inspect and refine transcript text prior to AI extraction.
-5. **Interactive Kanban Task Board:** Drag and update task execution status (`TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`).
+5. **Interactive Kanban Task Board:** Update task execution status (`TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`) with live risk recalculation.
 6. **Execution Risk Engine:** Deterministically calculates project risks (`OVERDUE_TASK`, `BLOCKED_TASK`, `DEPENDENCY_RISK`, `APPROACHING_DEADLINE`, `HIGH_PRIORITY_INCOMPLETE`) dynamically on demand.
 
 ---
@@ -35,15 +35,15 @@ Audio / Text → Moonshine STT → Transcript → Ollama + Qwen 2.5 → Pydantic
 - **Backend:** Python 3.10, FastAPI, SQLAlchemy ORM, Pydantic v2
 - **Database:** SQLite (`meeting_execution.db`)
 - **AI Engine:** Ollama (`qwen2.5:latest` 7B)
-- **Speech Engine:** Useful Sensors Moonshine (`useful-moonshine`)
-- **Frontend:** React 18, Vite, TypeScript, Tailwind CSS
-- **Testing:** Pytest (57 automated tests, 100% pass rate)
+- **Speech Engine:** Useful Sensors Moonshine ONNX (`useful-moonshine-onnx`)
+- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS
+- **Testing:** Pytest (65 automated backend tests), oxlint, TypeScript + Vite production build
 
 ---
 
 ## Current Status & Limitations
-- **Current Status:** Completed MVP (Phases 0–6 complete, fully verified, build clean).
-- **Limitations:** Dependency matching uses normalized title string matching; speech recognition runs single-threaded on CPU.
+- **Current Status:** Demo-hardened MVP (Phases 0–7 + Moonshine ONNX & UI polish complete).
+- **Limitations:** Dependency matching uses normalized title string matching; speech recognition runs on CPU (native decoding for `.wav`, `.mp3`, `.ogg`, `.flac` without external `ffmpeg`).
 
 ---
 

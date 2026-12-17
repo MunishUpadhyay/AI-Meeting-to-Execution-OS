@@ -22,7 +22,7 @@ This document provides a comprehensive REST API reference for the **AI Meeting-t
 - **Response:** `200 OK`
   ```json
   {
-    "status": "healthy"
+    "status": "ok"
   }
   ```
 
@@ -111,6 +111,8 @@ This document provides a comprehensive REST API reference for the **AI Meeting-t
     "title": "API Architecture Discussion",
     "transcript": "Rahul will implement the payment API before October 8th.",
     "summary": null,
+    "blockers": [],
+    "risks": [],
     "created_at": "2026-10-07T10:15:00.000Z"
   }
   ```

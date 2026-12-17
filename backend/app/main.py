@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from sqlalchemy import text
 from app.core.config import settings
 from app.database import Base, engine
 import app.models  # Register SQLAlchemy models
@@ -14,8 +15,22 @@ from app.api.routes import (
 
 from fastapi.middleware.cors import CORSMiddleware
 
+
+def _ensure_sqlite_columns() -> None:
+    """Safely add additive columns to existing SQLite tables without losing MVP data."""
+    if not settings.DATABASE_URL.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(meetings)")).fetchall()}
+        if "blockers" not in cols:
+            conn.execute(text("ALTER TABLE meetings ADD COLUMN blockers JSON DEFAULT '[]'"))
+        if "risks" not in cols:
+            conn.execute(text("ALTER TABLE meetings ADD COLUMN risks JSON DEFAULT '[]'"))
+
+
 # Automatically create database tables for MVP
 Base.metadata.create_all(bind=engine)
+_ensure_sqlite_columns()
 
 app = FastAPI(
     title=settings.APP_NAME,

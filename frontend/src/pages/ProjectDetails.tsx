@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { Plus, Folder, Video, CheckSquare, ArrowLeft, Kanban, AlertCircle } from 'lucide-react';
+import { Plus, Video, CheckSquare, ArrowLeft, Kanban, AlertCircle } from 'lucide-react';
 import { getProject, getMeetings, createMeeting, getTasks, getProjectRisks } from '../services/api';
 import type { Project, Meeting, Task, ProjectRisksResponse } from '../types';
 import { MeetingCard } from '../components/MeetingCard';
@@ -32,7 +32,7 @@ export const ProjectDetails: React.FC = () => {
   const [isSubmittingMeeting, setIsSubmittingMeeting] = useState(false);
   const [meetingError, setMeetingError] = useState<string | null>(null);
 
-  const fetchRisks = async () => {
+  const refreshRisks = useCallback(async () => {
     if (isNaN(pId)) return;
     setIsRisksLoading(true);
     setRisksError(null);
@@ -44,44 +44,55 @@ export const ProjectDetails: React.FC = () => {
     } finally {
       setIsRisksLoading(false);
     }
-  };
-
-  const loadData = async () => {
-    if (isNaN(pId)) return;
-    setIsLoading(true);
-    setError(null);
-
-    // Fetch risks independently
-    fetchRisks();
-
-    try {
-      const [projData, meetingsData, tasksData] = await Promise.all([
-        getProject(pId),
-        getMeetings(pId),
-        getTasks(pId),
-      ]);
-      setProject(projData);
-      setMeetings(meetingsData);
-      setTasks(tasksData);
-    } catch (err) {
-      setError((err as Error).message || 'Failed to load project details.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  }, [pId]);
 
   useEffect(() => {
-    loadData();
+    if (isNaN(pId)) return;
+    let active = true;
+
+    const loadWorkspace = async () => {
+      setIsLoading(true);
+      setError(null);
+      setIsRisksLoading(true);
+      setRisksError(null);
+
+      try {
+        const [projData, meetingsData, tasksData, risksResult] = await Promise.all([
+          getProject(pId),
+          getMeetings(pId),
+          getTasks(pId),
+          getProjectRisks(pId).catch((err) => {
+            if (active) setRisksError((err as Error).message || 'Unable to load project risks.');
+            return null;
+          }),
+        ]);
+        if (!active) return;
+        setProject(projData);
+        setMeetings(meetingsData);
+        setTasks(tasksData);
+        if (risksResult) setRisksData(risksResult);
+      } catch (err) {
+        if (active) {
+          setError((err as Error).message || 'Failed to load project details.');
+        }
+      } finally {
+        if (active) {
+          setIsLoading(false);
+          setIsRisksLoading(false);
+        }
+      }
+    };
+
+    void loadWorkspace();
+    return () => {
+      active = false;
+    };
   }, [pId]);
 
   const handleCreateMeetingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!meetingTitle.trim()) {
-      setMeetingError('Meeting title is required');
-      return;
-    }
-    if (!transcript.trim()) {
-      setMeetingError('Meeting transcript is required');
+      setMeetingError('Meeting title is required.');
       return;
     }
 
@@ -90,13 +101,12 @@ export const ProjectDetails: React.FC = () => {
     try {
       const newMeeting = await createMeeting(pId, {
         title: meetingTitle.trim(),
-        transcript: transcript.trim(),
+        transcript: transcript.trim() ? transcript.trim() : null,
       });
 
       setShowMeetingModal(false);
       setMeetingTitle('');
       setTranscript('');
-      // Navigate to the newly created Meeting Details page
       navigate(`/projects/${pId}/meetings/${newMeeting.id}`);
     } catch (err) {
       setMeetingError((err as Error).message || 'Failed to create meeting.');
@@ -116,10 +126,10 @@ export const ProjectDetails: React.FC = () => {
           className="inline-flex items-center space-x-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Dashboard</span>
+          <span>Back to Projects</span>
         </Link>
         <div className="p-6 rounded-2xl bg-rose-950/20 border border-rose-500/30 text-rose-300 text-sm flex items-center space-x-3">
-          <AlertCircle className="w-6 h-6 text-rose-400 shrink-0" />
+          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
           <div>
             <p className="font-bold">Project Error</p>
             <p className="text-xs text-rose-400/90">{error || 'Project not found'}</p>
@@ -131,42 +141,38 @@ export const ProjectDetails: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-12">
-      {/* Navigation Breadcrumb & Actions */}
+      {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <Link
           to="/"
           className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 text-xs font-semibold transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Dashboard</span>
+          <span>All Projects</span>
         </Link>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex items-center space-x-2.5">
           <Link
             to={`/projects/${pId}/tasks`}
-            className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/50 text-indigo-400 font-semibold text-xs transition-colors"
+            className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-indigo-500/50 text-indigo-400 font-semibold text-xs transition-colors"
           >
             <Kanban className="w-4 h-4" />
-            <span>Open Task Board ({tasks.length})</span>
+            <span>Task Board ({tasks.length})</span>
           </Link>
 
           <button
             onClick={() => setShowMeetingModal(true)}
-            className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-all shadow-lg shadow-indigo-600/25 active:scale-95"
+            className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors shadow-lg shadow-indigo-600/25"
           >
             <Plus className="w-4 h-4" />
-            <span>Create Meeting</span>
+            <span>New Meeting</span>
           </button>
         </div>
       </div>
 
-      {/* Project Header Banner */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8">
-        <div className="flex items-center space-x-3 text-indigo-400 text-xs font-mono mb-2">
-          <Folder className="w-4 h-4" />
-          <span>PROJECT WORKSPACE #{project.id}</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-2">
+      {/* Project Summary Header */}
+      <div className="border-b border-slate-800/80 pb-5">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-1.5">
           {project.name}
         </h1>
         <p className="text-slate-400 text-sm max-w-3xl leading-relaxed">
@@ -178,12 +184,12 @@ export const ProjectDetails: React.FC = () => {
       <RiskPanel risksData={risksData} loading={isRisksLoading} error={risksError} />
 
       {/* Meetings Section */}
-      <div className="space-y-4">
+      <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2">
             <Video className="w-5 h-5 text-indigo-400" />
-            <h2 className="text-xl font-bold text-white tracking-tight">
-              Project Meetings ({meetings.length})
+            <h2 className="text-lg font-bold text-white tracking-tight">
+              Meetings ({meetings.length})
             </h2>
           </div>
         </div>
@@ -192,26 +198,26 @@ export const ProjectDetails: React.FC = () => {
           <EmptyState
             icon={Video}
             title="No meetings yet"
-            description="Create a meeting and provide a transcript to extract tasks and decisions with AI."
+            description="Create a meeting and provide audio or a transcript to extract tasks and decisions."
             actionLabel="Create First Meeting"
             onAction={() => setShowMeetingModal(true)}
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {meetings.map((meeting) => (
               <MeetingCard key={meeting.id} meeting={meeting} />
             ))}
           </div>
         )}
-      </div>
+      </section>
 
       {/* Extracted Tasks Preview Section */}
-      <div className="space-y-4 pt-4 border-t border-slate-800/80">
-        <div className="flex items-center justify-between">
+      <section className="space-y-4 pt-4 border-t border-slate-800/80">
+        <div className="flex items-center justify-between gap-4">
           <div className="flex items-center space-x-2">
             <CheckSquare className="w-5 h-5 text-indigo-400" />
-            <h2 className="text-xl font-bold text-white tracking-tight">
-              Extracted Tasks ({tasks.length})
+            <h2 className="text-lg font-bold text-white tracking-tight">
+              Project Tasks ({tasks.length})
             </h2>
           </div>
 
@@ -220,7 +226,9 @@ export const ProjectDetails: React.FC = () => {
               to={`/projects/${pId}/tasks`}
               className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition-colors"
             >
-              View Full Kanban Board →
+              {tasks.length > 6
+                ? `Showing 6 of ${tasks.length} — Open Kanban Board →`
+                : 'Open Kanban Board →'}
             </Link>
           )}
         </div>
@@ -229,7 +237,7 @@ export const ProjectDetails: React.FC = () => {
           <div className="p-8 text-center border-2 border-dashed border-slate-800 rounded-2xl bg-slate-950/40">
             <p className="text-slate-400 text-sm">No tasks extracted for this project yet.</p>
             <p className="text-slate-500 text-xs mt-1">
-              Open a meeting and click "Analyze Meeting" to extract actionable tasks.
+              Open a meeting and run AI analysis to extract actionable tasks.
             </p>
           </div>
         ) : (
@@ -240,22 +248,22 @@ export const ProjectDetails: React.FC = () => {
                 task={task}
                 onStatusChange={(updated) => {
                   setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-                  fetchRisks();
+                  void refreshRisks();
                 }}
               />
             ))}
           </div>
         )}
-      </div>
+      </section>
 
       {/* Create Meeting Modal */}
       {showMeetingModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-2xl w-full shadow-2xl space-y-6">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-2xl w-full shadow-2xl space-y-5">
             <div>
-              <h3 className="text-xl font-bold text-white">Create New Meeting</h3>
+              <h3 className="text-lg font-bold text-white">Create New Meeting</h3>
               <p className="text-slate-400 text-xs mt-1">
-                Enter a meeting title and paste the meeting discussion transcript for AI analysis.
+                Paste a transcript now or leave it blank to record / upload audio on the next screen.
               </p>
             </div>
 
@@ -275,42 +283,41 @@ export const ProjectDetails: React.FC = () => {
                   value={meetingTitle}
                   onChange={(e) => setMeetingTitle(e.target.value)}
                   placeholder="e.g. Payment Gateway Planning Discussion"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 transition-colors"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
                   required
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                  Meeting Transcript *
+                  Transcript <span className="text-slate-500 normal-case font-normal">(Optional)</span>
                 </label>
                 <textarea
                   value={transcript}
                   onChange={(e) => setTranscript(e.target.value)}
-                  placeholder="Paste unstructured meeting transcript conversation here..."
-                  rows={8}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 font-mono placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 transition-colors resize-y"
-                  required
+                  placeholder="Paste meeting transcript here, or leave blank to use Moonshine Audio Transcription..."
+                  rows={6}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 font-mono placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 resize-y"
                 />
               </div>
 
-              <div className="flex items-center justify-end space-x-3 pt-4 border-t border-slate-800">
+              <div className="flex items-center justify-end space-x-2.5 pt-3 border-t border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
                     setShowMeetingModal(false);
                     setMeetingError(null);
                   }}
-                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors"
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingMeeting}
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all disabled:opacity-50 shadow-lg shadow-indigo-600/30"
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors disabled:opacity-50"
                 >
-                  {isSubmittingMeeting ? 'Creating Meeting...' : 'Save & Open Meeting'}
+                  {isSubmittingMeeting ? 'Creating...' : 'Create & Open Meeting'}
                 </button>
               </div>
             </form>

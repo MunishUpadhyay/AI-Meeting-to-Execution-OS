@@ -1,90 +1,92 @@
-# AI Meeting-to-Execution OS: 5-10 Minute Live Demonstration Script
+# AI Meeting-to-Execution OS: 5–10 Minute Live Demonstration Script
 
-This document provides a step-by-step walkthrough for performing a flawless live presentation of the **AI Meeting-to-Execution OS**.
+This document provides a step-by-step walkthrough for delivering a smooth, high-impact live demonstration on **Sunday, December 20, 2026**.
+
+---
+
+## Pre-Demo Checklist (5 Minutes Before Review)
+
+1. Run `.\backend\.venv\Scripts\python.exe scripts\seed_demo.py` (optional: resets the database to 1 clean reference project so the Dashboard is uncluttered).
+2. Run `.\scripts\start_demo.ps1` (or ensure Ollama, FastAPI on `:8000`, and Vite on `:5173` are running).
+3. Verify the top-right badge in the app header shows `API: ONLINE`.
+
+---
+
+## Ready-to-Use Demo Transcript (Tailored for Dec 20, 2026)
+
+Keep this transcript in your clipboard for Step 5 so AI extraction triggers **multiple deterministic Risk Engine rules** (`OVERDUE_TASK`, `APPROACHING_DEADLINE`, `DEPENDENCY_RISK`, and `HIGH_PRIORITY_INCOMPLETE`):
+
+```text
+Today the team discussed the Payment Gateway Launch.
+We decided to use FastAPI for the backend and enforce idempotent payment webhooks.
+Priya must complete the database schema by December 15.
+Rahul will implement the payment API by December 21, and this task depends on Complete the database schema.
+Aman will run load testing before December 22.
+The main blocker right now is waiting on sandbox merchant credentials from the payment provider.
+```
 
 ---
 
 ## Live Demo Walkthrough
 
 ### Step 1: Open Dashboard
-- **Action:** Open browser to `http://localhost:5173`.
-- **Talking Point:** *"Welcome! This is the AI Meeting-to-Execution OS. Unlike standard meeting tools that only generate text notes, our system transforms unstructured conversations into actionable project execution workflows."*
-- **Technical Concept:** React Single Page Application (SPA), RESTful API client state fetching (`GET /projects`).
+- **Action:** Open `http://localhost:5173`. Point out the portfolio KPIs (`Projects`, `Meetings`, `Tracked Tasks`, `High Risks`) and the pre-seeded **Customer Portal v2 Release** card.
+- **Talking Point:** *"This is the AI Meeting-to-Execution OS. Unlike meeting summarizers that stop at text notes, our platform converts conversations into tracked tasks, decisions, and real-time execution risk intelligence — running 100% locally."*
+- **Technical Concept:** React 19 SPA, centralized REST client (`GET /projects`, `GET /projects/{id}/risks`).
 
 ---
 
-### Step 2: Create Project Workspace
-- **Action:** Click **Create New Project**. Enter Name: *"Payment Gateway Launch"* and Description: *"Integration of checkout service"*. Click **Create Project**.
-- **Talking Point:** *"We begin by establishing a Project Workspace to group our team's meetings, tasks, and execution risk assessments."*
-- **Technical Concept:** Pydantic schema validation (`ProjectCreate`), SQLite ORM persistence.
+### Step 2: Create a New Project Workspace Live
+- **Action:** Click **New Project**. Enter Name: `Payment Gateway Launch` and Description: `Stripe checkout and webhook integration`. Click **Create Project**, then click **Open**.
+- **Talking Point:** *"Let's create a fresh project workspace live from scratch to demonstrate the full pipeline end to end."*
+- **Technical Concept:** Pydantic validation (`ProjectCreate`), SQLite ORM persistence.
 
 ---
 
-### Step 3: Create Meeting Entry
-- **Action:** Click **Open Project** on *"Payment Gateway Launch"*. Click **Create Meeting**. Enter Title: *"API Architecture Discussion"*.
-- **Talking Point:** *"We support two input options: direct text transcript input or audio recording upload."*
-- **Technical Concept:** Relational foreign key binding (`Meeting.project_id`).
+### Step 3: Create Meeting & Demonstrate Local Moonshine Speech-to-Text
+- **Action:** Click **New Meeting**, enter Title: `Payment API Kickoff`, leave Transcript blank, and click **Create & Open Meeting**.
+- **Action (Audio Path):** Click **Record Mic** (or upload a `.wav` / `.mp3` sample), speak a sentence for 3–4 seconds, click **Stop**, then click **Transcribe Audio to Transcript**.
+- **Talking Point:** *"Our browser recorder captures 16 kHz PCM WAV natively via the Web Audio API, and Moonshine ONNX transcribes it locally on CPU — no cloud speech APIs and no TensorFlow bloat."*
+- **Technical Concept:** On-device speech recognition (`useful-moonshine-onnx`, `moonshine/tiny`), `POST /meetings/{id}/transcribe`.
 
 ---
 
-### Step 4: Audio Upload & Local Moonshine Speech-to-Text
-- **Action:** Upload a short `.wav` audio file (or click **Record Audio** using browser mic). Click **Transcribe Audio**.
-- **Talking Point:** *"We are using Useful Sensors' Moonshine model running 100% locally on CPU to transcribe audio without sending voice data to any cloud service."*
-- **Technical Concept:** On-device speech recognition via `useful-moonshine`, `POST /meetings/{id}/transcribe` multipart audio upload.
+### Step 4: Inspect & Refine Transcript (Human-in-the-Loop)
+- **Action:** Show the generated transcript, then click **Edit Transcript**, paste the prepared **Demo Transcript** above (for a richer multi-task extraction), and click **Save**.
+- **Talking Point:** *"Speech transcription is intentionally decoupled from LLM extraction so the user can review or refine the transcript before invoking Qwen 2.5."*
+- **Technical Concept:** Safe pipeline separation, `PATCH /meetings/{id}`.
 
 ---
 
-### Step 5: Inspect & Refine Transcript
-- **Action:** View the generated transcript text. Click **Edit Transcript**, tweak a line if desired, and click **Save Transcript**.
-- **Talking Point:** *"Notice that speech transcription is strictly decoupled from AI analysis. The user inspects and refines the transcript before sending it to the LLM."*
-- **Technical Concept:** Safe workflow separation, transcript persistence via `PATCH /meetings/{id}`.
-
----
-
-### Step 6: Trigger AI Extraction (Ollama + Qwen 2.5)
+### Step 5: Trigger Local AI Extraction (Ollama + Qwen 2.5)
 - **Action:** Click **Analyze Meeting with AI**.
-- **Talking Point:** *"We are now triggering our local Large Language Model pipeline. Ollama invokes Qwen 2.5 locally to parse tasks, assignees, deadlines, and dependencies."*
-- **Technical Concept:** Local LLM inference, system prompt JSON schema enforcement, `temperature=0.0`.
+- **Talking Point:** *"FastAPI calls local Ollama running Qwen 2.5 at temperature 0 with JSON schema enforcement. Crucially, the LLM never touches the database directly — Pydantic validates and normalizes every field first."*
+- **Technical Concept:** `POST /meetings/{id}/analyze`, Pydantic date normalization (`"December 15"` → `"2026-12-15"`), anti-self-dependency validation, idempotent persistence.
 
 ---
 
-### Step 7: Review AI Executive Summary & Decisions
-- **Action:** Scroll to **AI Executive Summary** and **Extracted Decisions**.
-- **Talking Point:** *"Qwen has generated a concise executive summary and extracted key technical decisions."*
-- **Technical Concept:** Structured JSON parsing (`AnalysisResult`), relational persistence into `Decision` table.
+### Step 6: Inspect Extracted Intelligence
+- **Action:** Point out **AI Executive Summary**, **Extracted Decisions**, **Blockers & Identified Risks** (persisted in SQLite), and **Extracted Tasks** (owners `Priya`, `Rahul`, `Aman`; deadlines `2026-12-15`, `2026-12-21`, `2026-12-22`; dependency `Complete the database schema`).
+- **Talking Point:** *"Notice how dates were normalized to ISO `YYYY-MM-DD`, owners were mapped only where explicitly stated, and the dependency links `Implement the payment API` to `Complete the database schema`."*
 
 ---
 
-### Step 8: Review Extracted Actionable Tasks
-- **Action:** Scroll to **Extracted Tasks**. Point out Task Title, Owner (Assignee), Normalized Deadline (`YYYY-MM-DD`), Priority, and Dependency.
-- **Talking Point:** *"The LLM identified actionable tasks, normalized dates to standard ISO format, mapped task assignees, and extracted explicit dependencies."*
-- **Technical Concept:** Pydantic regex date normalization, self-dependency validation.
+### Step 7: Inspect Deterministic Execution Risk Engine
+- **Action:** Click **Back to Workspace**. Point out the **Execution Intelligence & Risk Engine** panel at the top:
+  - `Complete the database schema` (`2026-12-15` < Dec 20) triggers **OVERDUE TASK** (HIGH).
+  - `Implement the payment API` triggers **UNRESOLVED DEPENDENCY** (HIGH, waiting on `Complete the database schema`) + **APPROACHING DEADLINE** (`2026-12-21` is within 2 days).
+- **Talking Point:** *"Risk scoring is 100% deterministic and rule-based — no LLM hallucinations. Risks are dynamically computed from live SQLite task state."*
 
 ---
 
-### Step 9: Inspect Execution Risk Panel
-- **Action:** Point out the **Execution Intelligence & Risk Engine** panel at the top of Project Details.
-- **Talking Point:** *"This is where our system becomes an Execution OS. Our deterministic Risk Engine evaluates tasks dynamically against 5 execution rules."*
-- **Technical Concept:** Dynamic risk evaluation (`GET /projects/{id}/risks`), zero risk persistence required.
+### Step 8: Update Task Status on Kanban Board & Watch Risks Recalculate
+- **Action:** Click **Task Board**. Change `Complete the database schema` status dropdown from `TODO` → `DONE`. Then click **Back to Workspace & Risk Engine**.
+- **Talking Point:** *"The moment the prerequisite database schema task is marked `DONE`, both its Overdue risk and the downstream Dependency risk on the payment API clear automatically."*
+- **Technical Concept:** `PATCH /tasks/{id}` + live recalculation on `GET /projects/{id}/risks`.
 
 ---
 
-### Step 10: Interactive Kanban Task Board
-- **Action:** Click **Open Task Board**. Drag or update task status from `TODO` → `IN_PROGRESS` → `DONE`.
-- **Talking Point:** *"Team members manage work using our interactive Kanban board. Updating task status triggers immediate execution state updates."*
-- **Technical Concept:** RESTful task update (`PATCH /tasks/{id}`), Kanban state propagation.
-
----
-
-### Step 11: Demonstrate Dynamic Risk Resolution
-- **Action:** Return to Project Details workspace. Show that completed tasks automatically cleared associated overdue and dependency risks.
-- **Talking Point:** *"As tasks are completed, the Risk Engine automatically recalculates project execution health in real time."*
-- **Technical Concept:** Dynamic risk state recalculation from SQLite task records.
-
----
-
-## Technical Summary for Q&A Wrap-Up
-
-1. **Privacy:** 100% local processing (Ollama + Qwen 2.5 + Moonshine STT).
-2. **Determinism:** Rule-based Risk Engine eliminates LLM risk hallucinations.
-3. **Execution Focus:** Bridges the gap between meeting discussions and post-meeting task delivery.
+## Wrap-Up Talking Points for Q&A
+1. **100% Local & Private:** Moonshine ONNX (STT) + Ollama / Qwen 2.5 (LLM) + SQLite (storage).
+2. **LLM Safety:** Structured JSON validation via Pydantic + zero direct DB access for the model.
+3. **Explainable Intelligence:** 5 deterministic rules replace opaque black-box risk scores.

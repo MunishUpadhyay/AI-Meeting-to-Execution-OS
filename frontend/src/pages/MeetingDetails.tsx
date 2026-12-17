@@ -18,11 +18,19 @@ import {
   Edit3,
   Save,
 } from 'lucide-react';
-import { getMeeting, analyzeMeeting, getDecisions, getTasks, transcribeMeeting, updateMeeting } from '../services/api';
+import {
+  getMeeting,
+  analyzeMeeting,
+  getDecisions,
+  getTasks,
+  transcribeMeeting,
+  updateMeeting,
+} from '../services/api';
 import type { Meeting, Task, Decision, MeetingAnalysisResponse } from '../types';
 import { DecisionList } from '../components/DecisionList';
 import { TaskCard } from '../components/TaskCard';
 import { LoadingState } from '../components/LoadingState';
+import { WavAudioRecorder } from '../utils/audioRecorder';
 
 export const MeetingDetails: React.FC = () => {
   const { projectId, meetingId } = useParams<{ projectId: string; meetingId: string }>();
@@ -54,43 +62,60 @@ export const MeetingDetails: React.FC = () => {
   const [isSavingTranscript, setIsSavingTranscript] = useState(false);
   const [transcriptSaveSuccess, setTranscriptSaveSuccess] = useState<string | null>(null);
 
-  // Browser Mic Recording State
+  // Browser Mic Recording State (16kHz PCM WAV)
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+  const recorderRef = useRef<WavAudioRecorder | null>(null);
   const timerRef = useRef<number | null>(null);
 
-  const loadData = async () => {
-    if (isNaN(mId)) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const [meetData, decData, taskData] = await Promise.all([
-        getMeeting(mId),
-        getDecisions(mId),
-        getTasks(pId),
-      ]);
-      setMeeting(meetData);
-      setEditedTranscript(meetData.transcript || '');
-      setDecisions(decData);
-
-      // Filter tasks associated with this meeting
-      const meetingTasks = taskData.filter((t) => t.meeting_id === mId);
-      setTasks(meetingTasks);
-    } catch (err) {
-      setError((err as Error).message || 'Failed to load meeting details.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-
   useEffect(() => {
-    loadData();
+    if (isNaN(mId)) return;
+    let active = true;
+
+    const loadMeeting = async () => {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const [meetData, decData, taskData] = await Promise.all([
+          getMeeting(mId),
+          getDecisions(mId),
+          getTasks(pId),
+        ]);
+        if (!active) return;
+        setMeeting(meetData);
+        setEditedTranscript(meetData.transcript || '');
+        setBlockers(meetData.blockers || []);
+        setRisks(meetData.risks || []);
+        setDecisions(decData);
+        setTasks(taskData.filter((t) => t.meeting_id === mId));
+      } catch (err) {
+        if (active) {
+          setError((err as Error).message || 'Failed to load meeting details.');
+        }
+      } finally {
+        if (active) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void loadMeeting();
+    return () => {
+      active = false;
+    };
   }, [mId, pId]);
 
-  // Handle File Selection
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+      }
+      if (recorderRef.current) {
+        void recorderRef.current.cleanup();
+      }
+    };
+  }, []);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setSelectedFile(e.target.files[0]);
@@ -99,7 +124,6 @@ export const MeetingDetails: React.FC = () => {
     }
   };
 
-  // Handle Audio Transcription with Moonshine
   const handleTranscribe = async () => {
     if (!selectedFile || isTranscribing || isNaN(mId)) return;
 
@@ -111,7 +135,7 @@ export const MeetingDetails: React.FC = () => {
       const response = await transcribeMeeting(mId, selectedFile);
       setMeeting((prev) => (prev ? { ...prev, transcript: response.transcript } : prev));
       setEditedTranscript(response.transcript);
-      setTranscriptionSuccess('✓ Audio transcribed successfully using local Moonshine engine!');
+      setTranscriptionSuccess('Audio transcribed locally via Moonshine ONNX. Review and analyze below.');
       setSelectedFile(null);
     } catch (err) {
       setTranscriptionError((err as Error).message || 'Speech-to-text transcription failed.');
@@ -124,11 +148,12 @@ export const MeetingDetails: React.FC = () => {
     if (isSavingTranscript || isNaN(mId)) return;
     setIsSavingTranscript(true);
     setTranscriptSaveSuccess(null);
+    setTranscriptionError(null);
     try {
       const updated = await updateMeeting(mId, { transcript: editedTranscript });
       setMeeting(updated);
       setIsEditingTranscript(false);
-      setTranscriptSaveSuccess('✓ Transcript updated successfully.');
+      setTranscriptSaveSuccess('Transcript saved.');
       setTimeout(() => setTranscriptSaveSuccess(null), 3000);
     } catch (err) {
       setTranscriptionError((err as Error).message || 'Failed to update transcript.');
@@ -137,56 +162,12 @@ export const MeetingDetails: React.FC = () => {
     }
   };
 
-
-const getSupportedAudioMimeType = (): { mimeType: string; extension: string } => {
-  const candidates = [
-    { mimeType: 'audio/webm;codecs=opus', extension: 'webm' },
-    { mimeType: 'audio/webm', extension: 'webm' },
-    { mimeType: 'audio/ogg;codecs=opus', extension: 'ogg' },
-    { mimeType: 'audio/mp4', extension: 'mp4' },
-    { mimeType: 'audio/wav', extension: 'wav' },
-  ];
-
-  for (const candidate of candidates) {
-    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(candidate.mimeType)) {
-      return candidate;
-    }
-  }
-
-  return { mimeType: 'audio/webm', extension: 'webm' };
-};
-
-  // Browser Microphone Recording
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const { mimeType, extension } = getSupportedAudioMimeType();
-      const options: MediaRecorderOptions = {};
-      if (mimeType && typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mimeType)) {
-        options.mimeType = mimeType;
-      }
+      const recorder = new WavAudioRecorder();
+      await recorder.start();
+      recorderRef.current = recorder;
 
-      const mediaRecorder = new MediaRecorder(stream, options);
-      mediaRecorderRef.current = mediaRecorder;
-      audioChunksRef.current = [];
-
-      mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-
-      mediaRecorder.onstop = () => {
-        const actualMimeType = mediaRecorder.mimeType || mimeType || 'audio/webm';
-        const audioBlob = new Blob(audioChunksRef.current, { type: actualMimeType });
-        const recordedFile = new File([audioBlob], `recorded_audio_${Date.now()}.${extension}`, {
-          type: actualMimeType,
-        });
-        setSelectedFile(recordedFile);
-        stream.getTracks().forEach((track) => track.stop());
-      };
-
-      mediaRecorder.start();
       setIsRecording(true);
       setRecordingSeconds(0);
       setTranscriptionError(null);
@@ -195,18 +176,28 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
       timerRef.current = window.setInterval(() => {
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
-    } catch {
-      setTranscriptionError('Microphone access denied or unavailable in this browser.');
+    } catch (err) {
+      setTranscriptionError(
+        (err as Error).message || 'Microphone access denied or unavailable in this browser.'
+      );
     }
   };
 
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-      }
+  const stopRecording = async () => {
+    if (!recorderRef.current || !isRecording) return;
+    setIsRecording(false);
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+
+    try {
+      const recordedFile = await recorderRef.current.stop();
+      setSelectedFile(recordedFile);
+    } catch (err) {
+      setTranscriptionError((err as Error).message || 'Failed to capture audio recording.');
+    } finally {
+      recorderRef.current = null;
     }
   };
 
@@ -218,12 +209,19 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
     try {
       const result: MeetingAnalysisResponse = await analyzeMeeting(mId);
 
-      // Update state with newly analyzed execution artifacts
-      setMeeting((prev) => (prev ? { ...prev, summary: result.summary } : prev));
+      setMeeting((prev) =>
+        prev
+          ? {
+              ...prev,
+              summary: result.summary,
+              blockers: result.blockers || [],
+              risks: result.risks || [],
+            }
+          : prev
+      );
       setBlockers(result.blockers || []);
       setRisks(result.risks || []);
 
-      // Reload updated decisions and tasks from backend
       const [updatedDecisions, updatedTasks] = await Promise.all([
         getDecisions(mId),
         getTasks(pId),
@@ -239,7 +237,7 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
   };
 
   if (isLoading) {
-    return <LoadingState message="Loading meeting details..." />;
+    return <LoadingState message="Loading meeting..." />;
   }
 
   if (error || !meeting) {
@@ -253,7 +251,7 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
           <span>Back to Project</span>
         </Link>
         <div className="p-6 rounded-2xl bg-rose-950/20 border border-rose-500/30 text-rose-300 text-sm flex items-center space-x-3">
-          <AlertCircle className="w-6 h-6 text-rose-400 shrink-0" />
+          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
           <div>
             <p className="font-bold">Meeting Error</p>
             <p className="text-xs text-rose-400/90">{error || 'Meeting not found'}</p>
@@ -263,61 +261,62 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
     );
   }
 
+  const hasTranscript = Boolean(meeting.transcript?.trim());
   const isAnalyzed = Boolean(meeting.summary);
 
   return (
-    <div className="space-y-8 pb-12">
-      {/* Navigation Breadcrumbs */}
-      <div className="flex items-center justify-between">
+    <div className="space-y-6 pb-12">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           to={`/projects/${pId}`}
           className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 text-xs font-semibold transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Project</span>
+          <span>Back to Workspace</span>
         </Link>
 
         {isAnalyzed ? (
-          <span className="inline-flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             <Sparkles className="w-3.5 h-3.5" />
             <span>AI Analysis Complete</span>
           </span>
         ) : (
-          <span className="inline-flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+          <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-400 border border-slate-700">
             <Clock className="w-3.5 h-3.5" />
-            <span>Not Analyzed Yet</span>
+            <span>Ready for Analysis</span>
           </span>
         )}
       </div>
 
-      {/* Header Banner */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      {/* Header + Primary Analyze CTA */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="text-xs text-indigo-400 font-mono font-semibold uppercase tracking-wider block mb-1">
-              MEETING INTELLIGENCE #{meeting.id}
-            </span>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
               {meeting.title}
             </h1>
+            <p className="text-xs text-slate-400 mt-1">
+              Step 1: Capture audio or edit transcript • Step 2: Run local Qwen 2.5 extraction
+            </p>
           </div>
 
           <button
             onClick={handleAnalyze}
-            disabled={isAnalyzing || !meeting.transcript.trim()}
-            className={`inline-flex items-center space-x-2.5 px-6 py-3 rounded-2xl font-bold text-sm transition-all shadow-xl ${
-
-              isAnalyzing
-                ? 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700'
+            disabled={isAnalyzing || !hasTranscript}
+            title={!hasTranscript ? 'Add or transcribe a transcript first' : undefined}
+            className={`inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors ${
+              isAnalyzing || !hasTranscript
+                ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
                 : isAnalyzed
-                ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-600 hover:text-white'
-                : 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white hover:opacity-90 shadow-indigo-600/30 active:scale-95'
+                ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-600 hover:text-white'
+                : 'bg-indigo-600 text-white hover:bg-indigo-500 shadow-lg shadow-indigo-600/25'
             }`}
           >
             {isAnalyzing ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
-                <span>Analyzing Meeting...</span>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Analyzing with Qwen 2.5...</span>
               </>
             ) : (
               <>
@@ -328,147 +327,216 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
           </button>
         </div>
 
-        {/* Analysis Status / Loading Warning Banner */}
         {isAnalyzing && (
-          <div className="p-4 rounded-2xl bg-indigo-950/40 border border-indigo-500/30 text-indigo-300 text-xs flex items-center space-x-3 animate-pulse">
-            <Loader2 className="w-5 h-5 text-indigo-400 animate-spin shrink-0" />
-            <div>
-              <p className="font-semibold">Local LLM Analysis in Progress...</p>
-              <p className="text-[11px] text-indigo-400/90">
-                Running Qwen 2.5 local inference via Ollama. Please allow a few seconds for task &
-                decision extraction.
-              </p>
-            </div>
+          <div className="p-3.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 text-indigo-300 text-xs flex items-center space-x-3">
+            <Loader2 className="w-4 h-4 text-indigo-400 animate-spin shrink-0" />
+            <span>
+              Running local Qwen 2.5 inference via Ollama to extract summary, decisions, tasks, blockers, and risks...
+            </span>
           </div>
         )}
 
         {analysisError && (
-          <div className="p-4 rounded-2xl bg-rose-950/30 border border-rose-500/30 text-rose-300 text-xs flex items-center space-x-3">
-            <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
-            <div>
-              <p className="font-bold">Analysis Failed</p>
-              <p className="text-rose-400">{analysisError}</p>
-            </div>
+          <div className="p-3.5 rounded-xl bg-rose-950/30 border border-rose-500/30 text-rose-300 text-xs flex items-center space-x-2.5">
+            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{analysisError}</span>
           </div>
         )}
       </div>
 
-      {/* Local Moonshine Speech-to-Text Panel */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4">
-        <div className="flex items-center space-x-2 text-indigo-400 border-b border-slate-800/80 pb-3">
-          <FileAudio className="w-5 h-5" />
-          <h3 className="font-bold text-lg text-white">Local Speech-to-Text (Moonshine Engine)</h3>
-        </div>
+      {/* STAGE 1: Input Workspace (Audio Capture + Transcript Side-by-Side) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Audio Input Card */}
+        <div className="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4 flex flex-col justify-between">
+          <div className="space-y-4">
+            <div className="flex items-center space-x-2 text-indigo-400 border-b border-slate-800/80 pb-3">
+              <FileAudio className="w-4 h-4" />
+              <h2 className="font-bold text-sm text-white">Audio Input (Moonshine ONNX)</h2>
+            </div>
 
-        <p className="text-xs text-slate-400">
-          Upload an audio recording (.wav, .mp3, .m4a, .ogg, .webm, .flac, .aac) or use browser microphone recording to generate a transcript locally.
-        </p>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Record live microphone audio (captured as 16 kHz PCM <code className="text-slate-300">.wav</code>) or upload an audio file (<code className="text-slate-300">.wav, .mp3, .ogg, .flac</code>).
+            </p>
 
-        <div className="flex flex-wrap items-center gap-4 pt-2">
-          {/* File Upload Input */}
-          <label className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold cursor-pointer transition-colors">
-            <Upload className="w-4 h-4 text-indigo-400" />
-            <span>{selectedFile ? selectedFile.name : 'Choose Audio File'}</span>
-            <input
-              type="file"
-              accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm,.flac,.aac"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-          </label>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="inline-flex items-center space-x-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold cursor-pointer transition-colors max-w-full">
+                <Upload className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                <span className="truncate max-w-[180px]">
+                  {selectedFile ? selectedFile.name : 'Choose Audio File'}
+                </span>
+                <input
+                  type="file"
+                  accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.webm,.aac"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
 
-          {/* Mic Record Buttons */}
-          {isRecording ? (
-            <button
-              onClick={stopRecording}
-              className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-all animate-pulse"
-            >
-              <Square className="w-4 h-4" />
-              <span>Stop Recording ({recordingSeconds}s)</span>
-            </button>
-          ) : (
-            <button
-              onClick={startRecording}
-              className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors"
-            >
-              <Mic className="w-4 h-4 text-rose-400" />
-              <span>Record Audio</span>
-            </button>
-          )}
+              {isRecording ? (
+                <button
+                  type="button"
+                  onClick={() => void stopRecording()}
+                  className="inline-flex items-center space-x-2 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors animate-pulse"
+                >
+                  <Square className="w-3.5 h-3.5" />
+                  <span>Stop ({recordingSeconds}s)</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void startRecording()}
+                  disabled={isTranscribing}
+                  className="inline-flex items-center space-x-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors disabled:opacity-50"
+                >
+                  <Mic className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Record Mic</span>
+                </button>
+              )}
+            </div>
 
-          {/* Transcribe Action Button */}
+            {transcriptionSuccess && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs">
+                {transcriptionSuccess}
+              </div>
+            )}
+
+            {transcriptionError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs">
+                {transcriptionError}
+              </div>
+            )}
+          </div>
+
           <button
+            type="button"
             onClick={handleTranscribe}
-            disabled={!selectedFile || isTranscribing}
-            className={`inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl font-bold text-xs transition-all ${
-              !selectedFile || isTranscribing
+            disabled={!selectedFile || isTranscribing || isRecording}
+            className={`w-full inline-flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-colors ${
+              !selectedFile || isTranscribing || isRecording
                 ? 'bg-slate-800 text-slate-500 border border-slate-800 cursor-not-allowed'
-                : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30'
+                : 'bg-indigo-600 hover:bg-indigo-500 text-white'
             }`}
           >
             {isTranscribing ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-white" />
-                <span>Transcribing with Moonshine...</span>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Transcribing Locally...</span>
               </>
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                <span>Transcribe Audio</span>
+                <span>Transcribe Audio to Transcript</span>
               </>
             )}
           </button>
         </div>
 
-        {/* Transcription Messages */}
-        {transcriptionSuccess && (
-          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs">
-            {transcriptionSuccess}
-          </div>
-        )}
+        {/* Editable Transcript Card */}
+        <div className="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+            <div className="flex items-center space-x-2">
+              <FileText className="w-4 h-4 text-indigo-400" />
+              <h2 className="font-bold text-sm text-white">Meeting Transcript</h2>
+            </div>
 
-        {transcriptionError && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs">
-            {transcriptionError}
+            <div className="flex items-center space-x-2">
+              {transcriptSaveSuccess && (
+                <span className="text-xs text-emerald-400 font-medium px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20">
+                  {transcriptSaveSuccess}
+                </span>
+              )}
+
+              {isEditingTranscript ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEditingTranscript(false);
+                      setEditedTranscript(meeting.transcript || '');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveTranscript}
+                    disabled={isSavingTranscript}
+                    className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                  >
+                    {isSavingTranscript ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    <span>Save</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditedTranscript(meeting.transcript || '');
+                    setIsEditingTranscript(true);
+                  }}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>{hasTranscript ? 'Edit Transcript' : 'Paste / Write Transcript'}</span>
+                </button>
+              )}
+            </div>
           </div>
-        )}
+
+          {isEditingTranscript ? (
+            <textarea
+              value={editedTranscript}
+              onChange={(e) => setEditedTranscript(e.target.value)}
+              rows={8}
+              placeholder="Paste or edit the meeting transcript here..."
+              className="w-full bg-slate-950 border border-indigo-500/50 rounded-xl p-3.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-400 resize-y leading-relaxed"
+            />
+          ) : (
+            <pre className="p-4 rounded-xl bg-slate-950/70 border border-slate-800/80 text-xs text-slate-300 font-mono whitespace-pre-wrap leading-relaxed min-h-[175px] max-h-64 overflow-y-auto">
+              {hasTranscript
+                ? meeting.transcript
+                : 'No transcript yet. Record or upload audio on the left, or click "Paste / Write Transcript" to add notes.'}
+            </pre>
+          )}
+        </div>
       </div>
 
-      {/* AI Summary Section (If Analyzed) */}
+      {/* STAGE 2: AI Executive Summary */}
       {isAnalyzed && meeting.summary && (
-        <div className="bg-gradient-to-br from-slate-900 to-indigo-950/30 border border-indigo-500/20 rounded-3xl p-6 sm:p-8 space-y-3 shadow-xl">
+        <section className="bg-slate-900/90 border border-indigo-500/25 rounded-2xl p-6 space-y-2.5">
           <div className="flex items-center space-x-2 text-indigo-400">
-            <Sparkles className="w-5 h-5" />
-            <h3 className="font-bold text-lg text-white">AI Executive Summary</h3>
+            <Sparkles className="w-4 h-4" />
+            <h3 className="font-bold text-base text-white">AI Executive Summary</h3>
           </div>
-          <p className="text-slate-200 text-sm sm:text-base leading-relaxed bg-slate-950/40 p-4 rounded-2xl border border-slate-800/80">
-            {meeting.summary}
-          </p>
-        </div>
+          <p className="text-slate-200 text-sm leading-relaxed">{meeting.summary}</p>
+        </section>
       )}
 
-      {/* Decisions & Extracted Tasks Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Extracted Decisions */}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
+      {/* Decisions & Blockers/Risks */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
           <div className="flex items-center space-x-2 border-b border-slate-800 pb-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-            <h3 className="font-bold text-lg text-white">Extracted Decisions ({decisions.length})</h3>
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <h3 className="font-bold text-base text-white">Extracted Decisions ({decisions.length})</h3>
           </div>
           <DecisionList decisions={decisions} />
-        </div>
+        </section>
 
-        {/* Extracted Blockers & Risks */}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 space-y-4">
+        <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
           <div className="flex items-center space-x-2 border-b border-slate-800 pb-3">
-            <AlertOctagon className="w-5 h-5 text-amber-400" />
-            <h3 className="font-bold text-lg text-white">Extracted Blockers & Risks</h3>
+            <AlertOctagon className="w-4 h-4 text-amber-400" />
+            <h3 className="font-bold text-base text-white">Blockers & Identified Risks</h3>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-3">
             <div>
-              <span className="text-xs font-mono font-bold text-slate-400 uppercase tracking-wider block mb-2">
-                Blockers ({blockers.length}):
+              <span className="text-[11px] font-mono font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">
+                Blockers ({blockers.length})
               </span>
               {blockers.length === 0 ? (
                 <p className="text-xs text-slate-500 italic p-3 rounded-xl bg-slate-950/40 border border-slate-800/60">
@@ -490,8 +558,8 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
             </div>
 
             <div>
-              <span className="text-xs font-mono font-bold text-slate-400 uppercase tracking-wider block mb-2">
-                Identified Risks ({risks.length}):
+              <span className="text-[11px] font-mono font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">
+                Risks ({risks.length})
               </span>
               {risks.length === 0 ? (
                 <p className="text-xs text-slate-500 italic p-3 rounded-xl bg-slate-950/40 border border-slate-800/60">
@@ -512,30 +580,30 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
               )}
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
-      {/* Extracted Tasks List */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+      {/* STAGE 3: Extracted Tasks */}
+      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center space-x-2">
-            <CheckSquare className="w-5 h-5 text-indigo-400" />
-            <h3 className="font-bold text-lg text-white">Extracted Tasks ({tasks.length})</h3>
+            <CheckSquare className="w-4 h-4 text-indigo-400" />
+            <h3 className="font-bold text-base text-white">Extracted Tasks ({tasks.length})</h3>
           </div>
           <Link
             to={`/projects/${pId}/tasks`}
             className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition-colors"
           >
-            Open Project Kanban Board →
+            Open Kanban Board →
           </Link>
         </div>
 
         {tasks.length === 0 ? (
-          <div className="p-8 text-center border-2 border-dashed border-slate-800/80 rounded-2xl bg-slate-950/40">
+          <div className="p-6 text-center border-2 border-dashed border-slate-800/80 rounded-xl bg-slate-950/40">
             <p className="text-slate-400 text-sm">No tasks extracted for this meeting yet.</p>
             {!isAnalyzed && (
               <p className="text-slate-500 text-xs mt-1">
-                Click "Analyze Meeting with AI" to extract actionable tasks.
+                Click "Analyze Meeting with AI" once a transcript is ready.
               </p>
             )}
           </div>
@@ -552,79 +620,7 @@ const getSupportedAudioMimeType = (): { mimeType: string; extension: string } =>
             ))}
           </div>
         )}
-      </div>
-
-      {/* Raw / Generated Transcript View */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-          <div className="flex items-center space-x-2 text-slate-400">
-            <FileText className="w-5 h-5 text-indigo-400" />
-            <h3 className="font-bold text-base text-white">Meeting Transcript</h3>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            {transcriptSaveSuccess && (
-              <span className="text-xs text-emerald-400 font-medium px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
-                {transcriptSaveSuccess}
-              </span>
-            )}
-
-            {isEditingTranscript ? (
-              <button
-                onClick={handleSaveTranscript}
-                disabled={isSavingTranscript}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all shadow-md"
-              >
-                {isSavingTranscript ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Save className="w-3.5 h-3.5" />
-                )}
-                <span>Save Transcript</span>
-              </button>
-            ) : (
-              <button
-                onClick={() => {
-                  setEditedTranscript(meeting.transcript || '');
-                  setIsEditingTranscript(true);
-                }}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Edit Transcript</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {isEditingTranscript ? (
-          <div className="space-y-3">
-            <textarea
-              value={editedTranscript}
-              onChange={(e) => setEditedTranscript(e.target.value)}
-              rows={8}
-              placeholder="Edit or paste meeting transcript conversation here..."
-              className="w-full bg-slate-950 border border-indigo-500/50 rounded-2xl p-4 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-400 transition-colors resize-y leading-relaxed"
-            />
-            <div className="flex items-center justify-end space-x-2">
-              <button
-                onClick={() => {
-                  setIsEditingTranscript(false);
-                  setEditedTranscript(meeting.transcript || '');
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white text-xs font-semibold transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
-          <pre className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-300 font-mono whitespace-pre-wrap leading-relaxed max-h-96 overflow-y-auto">
-            {meeting.transcript || 'No transcript available. Upload an audio recording above or edit this transcript.'}
-          </pre>
-        )}
-      </div>
-
+      </section>
     </div>
   );
 };

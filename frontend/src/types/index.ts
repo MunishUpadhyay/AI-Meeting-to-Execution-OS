@@ -12,8 +12,10 @@ export interface Meeting {
   id: number;
   project_id: number;
   title: string;
-  transcript: string;
+  transcript: string | null;
   summary: string | null;
+  blockers?: string[];
+  risks?: string[];
   created_at: string;
 }
 
@@ -61,7 +63,7 @@ export interface CreateProjectDTO {
 
 export interface CreateMeetingDTO {
   title: string;
-  transcript: string;
+  transcript?: string | null;
 }
 
 export interface UpdateMeetingDTO {

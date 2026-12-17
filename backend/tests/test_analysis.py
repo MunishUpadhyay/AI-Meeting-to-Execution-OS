@@ -137,6 +137,8 @@ def test_analyze_success_and_persistence(mock_analyze, client):
     # Verify Database persistence
     meeting_db = client.get(f"/meetings/{meeting_id}").json()
     assert meeting_db["summary"] == "Discussed payment gateway backend implementation."
+    assert meeting_db["blockers"] == ["API credentials pending"]
+    assert meeting_db["risks"] == ["Tight deadline"]
 
     decisions_db = client.get(f"/meetings/{meeting_id}/decisions").json()
     assert len(decisions_db) == 1
@@ -257,4 +259,29 @@ def test_dependency_explicit_relationship_rules():
 
     assert t_db.dependency is None
     assert t_api.dependency == "Complete the database schema"
+
+
+def test_ai_service_ollama_payload_config():
+    """Verify AIService passes deterministic JSON format and sufficient token budget."""
+    from unittest.mock import MagicMock
+    from app.services.ai_service import AIService
+
+    mock_response = MagicMock()
+    mock_response.json.return_value = {
+        "message": {
+            "content": '{"summary": "OK", "decisions": [], "tasks": [], "blockers": [], "risks": []}'
+        }
+    }
+    mock_client = MagicMock()
+    mock_client.__enter__.return_value.post.return_value = mock_response
+
+    with patch("httpx.Client", return_value=mock_client):
+        service = AIService()
+        result = service.analyze_transcript("Quick sync.")
+
+    assert result.summary == "OK"
+    call_kwargs = mock_client.__enter__.return_value.post.call_args.kwargs
+    assert call_kwargs["json"]["format"] == "json"
+    assert call_kwargs["json"]["options"]["temperature"] == 0
+    assert call_kwargs["json"]["options"]["num_predict"] >= 1500
 

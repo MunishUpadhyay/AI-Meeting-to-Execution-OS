@@ -53,8 +53,10 @@ def analyze_meeting(meeting_id: int, db: Session = Depends(get_db)):
     db.query(Task).filter(Task.meeting_id == meeting.id).delete(synchronize_session=False)
     db.query(Decision).filter(Decision.meeting_id == meeting.id).delete(synchronize_session=False)
 
-    # 5. Update Meeting Summary
+    # 5. Update Meeting Summary and extracted blockers/risks
     meeting.summary = analysis.summary
+    meeting.blockers = list(analysis.blockers)
+    meeting.risks = list(analysis.risks)
 
     # 6. Persist Decisions
     for dec_in in analysis.decisions:

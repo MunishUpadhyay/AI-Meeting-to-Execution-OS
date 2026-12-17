@@ -126,10 +126,11 @@ class AIService:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Meeting Transcript:\n{transcript}"},
             ],
+            "format": "json",
             "stream": False,
             "options": {
                 "temperature": 0,
-                "num_predict": 512,
+                "num_predict": 1500,
             },
         }
 

@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class MeetingCreate(BaseModel):
@@ -20,7 +20,14 @@ class MeetingResponse(BaseModel):
     title: str
     transcript: str | None = None
     summary: str | None = None
+    blockers: list[str] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
     created_at: datetime
+
+    @field_validator("blockers", "risks", mode="before")
+    @classmethod
+    def coerce_none_list(cls, v: list[str] | None) -> list[str]:
+        return v if v is not None else []
 
     model_config = ConfigDict(from_attributes=True)
 

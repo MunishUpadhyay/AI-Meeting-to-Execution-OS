@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Folder, ArrowRight, Calendar, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { Folder, ArrowRight, AlertTriangle, ShieldCheck, Trash2, Video, CheckSquare } from 'lucide-react';
 import type { Project } from '../types';
 
 interface ProjectCardProps {
@@ -9,6 +9,8 @@ interface ProjectCardProps {
   taskCount?: number;
   riskCount?: number;
   highRiskCount?: number;
+  onDelete?: (project: Project) => void;
+  isDeleting?: boolean;
 }
 
 export const ProjectCard: React.FC<ProjectCardProps> = ({
@@ -17,6 +19,8 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   taskCount = 0,
   riskCount,
   highRiskCount,
+  onDelete,
+  isDeleting = false,
 }) => {
   const formattedDate = new Date(project.created_at).toLocaleDateString('en-US', {
     month: 'short',
@@ -25,71 +29,81 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   });
 
   return (
-    <div className="group relative bg-slate-900 border border-slate-800 rounded-2xl p-6 hover:border-indigo-500/50 transition-all duration-300 hover:shadow-xl hover:shadow-indigo-500/5 flex flex-col justify-between">
+    <div className="group bg-slate-900/90 border border-slate-800 rounded-2xl p-5 hover:border-indigo-500/50 transition-colors flex flex-col justify-between">
       <div>
-        <div className="flex items-center justify-between mb-4">
-          <div className="p-3 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 group-hover:bg-indigo-600 group-hover:text-white transition-all">
-            <Folder className="w-6 h-6" />
+        <div className="flex items-start justify-between gap-3 mb-3">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 shrink-0">
+              <Folder className="w-4 h-4" />
+            </div>
+            <span className="text-xs text-slate-500 font-mono truncate">{formattedDate}</span>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 shrink-0">
             {riskCount !== undefined && (
               highRiskCount && highRiskCount > 0 ? (
-                <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
                   <AlertTriangle className="w-3 h-3" />
-                  <span>Risk: {highRiskCount} High</span>
+                  <span>{highRiskCount} High Risk</span>
                 </span>
               ) : riskCount > 0 ? (
-                <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
                   <AlertTriangle className="w-3 h-3" />
-                  <span>Risk: {riskCount} Medium</span>
+                  <span>{riskCount} Medium</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                   <ShieldCheck className="w-3 h-3" />
-                  <span>No Risks</span>
+                  <span>Healthy</span>
                 </span>
               )
             )}
 
-            <span className="flex items-center space-x-1 text-xs text-slate-500 font-mono">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>{formattedDate}</span>
-            </span>
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(project)}
+                disabled={isDeleting}
+                title={`Delete ${project.name}`}
+                aria-label={`Delete ${project.name}`}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors disabled:opacity-40"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
-        <h3 className="text-xl font-bold text-white mb-2 group-hover:text-indigo-400 transition-colors">
+        <h3 className="text-lg font-bold text-white mb-1.5 group-hover:text-indigo-300 transition-colors line-clamp-1">
           {project.name}
         </h3>
 
-        <p className="text-slate-400 text-sm line-clamp-2 mb-6">
+        <p className="text-slate-400 text-xs leading-relaxed line-clamp-2 mb-4 min-h-[2.25rem]">
           {project.description || 'No project description provided.'}
         </p>
       </div>
 
-      <div>
-        <div className="grid grid-cols-2 gap-3 mb-6 pt-4 border-t border-slate-800/80">
-          <div className="bg-slate-950/60 rounded-xl p-2.5 text-center border border-slate-800/40">
-            <span className="block text-lg font-bold text-slate-100">{meetingCount}</span>
-            <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-              Meetings
-            </span>
-          </div>
-          <div className="bg-slate-950/60 rounded-xl p-2.5 text-center border border-slate-800/40">
-            <span className="block text-lg font-bold text-slate-100">{taskCount}</span>
-            <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-              Tasks
-            </span>
-          </div>
+      <div className="pt-3.5 border-t border-slate-800/80 flex items-center justify-between gap-3">
+        <div className="flex items-center space-x-3 text-xs text-slate-400">
+          <span className="inline-flex items-center space-x-1">
+            <Video className="w-3.5 h-3.5 text-slate-500" />
+            <strong className="text-slate-200">{meetingCount}</strong>
+            <span>{meetingCount === 1 ? 'meeting' : 'meetings'}</span>
+          </span>
+          <span className="text-slate-700">•</span>
+          <span className="inline-flex items-center space-x-1">
+            <CheckSquare className="w-3.5 h-3.5 text-slate-500" />
+            <strong className="text-slate-200">{taskCount}</strong>
+            <span>{taskCount === 1 ? 'task' : 'tasks'}</span>
+          </span>
         </div>
 
         <Link
           to={`/projects/${project.id}`}
-          className="w-full inline-flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white font-medium text-sm transition-all group-hover:shadow-md"
+          className="inline-flex items-center space-x-1.5 py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white font-semibold text-xs transition-colors"
         >
-          <span>Open Project</span>
-          <ArrowRight className="w-4 h-4" />
+          <span>Open</span>
+          <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>
     </div>
